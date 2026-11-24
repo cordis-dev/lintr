@@ -176,6 +176,9 @@ lint_files <- function(files, path = ".", ...,
     pattern = pattern
   )
 
+  # names(exclusions) are absolute forward-slash paths, so files must match that form
+  files <- normalize_path(files, mustWork = FALSE)
+
   # Remove fully ignored files to avoid reading & parsing
   files <- drop_excluded(files, exclusions)
 

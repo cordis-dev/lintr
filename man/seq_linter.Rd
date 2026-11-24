@@ -9,8 +9,8 @@ seq_linter()
 \description{
 This linter checks for expressions like \code{1:length(...)} (and many other spiritually
 equivalent variations) which are a common source of bugs when the right-hand side is zero.
-It is safer to use \code{\link[base:seq_len]{base::seq_len()}} (to create a sequence of a specified \emph{length}) or
-\code{\link[base:seq_along]{base::seq_along()}} (to create a sequence \emph{along} an object).
+It is safer to use \code{\link[base:seq]{base::seq_len()}} (to create a sequence of a specified \emph{length}) or
+\code{\link[base:seq]{base::seq_along()}} (to create a sequence \emph{along} an object).
 }
 \details{
 Additionally, it checks for \code{1:n()} (from \code{{dplyr}}) and \code{1:.N} (from \code{{data.table}}).

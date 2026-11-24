@@ -8,8 +8,8 @@ expect_shape_linter()
 }
 \description{
 \code{\link[testthat:expect_shape]{testthat::expect_shape()}} exists specifically for testing the \code{\link[=nrow]{nrow()}}, \code{\link[=ncol]{ncol()}},
-or \code{\link[=dim]{dim()}} of an object. \code{\link[testthat:expect_equal]{testthat::expect_equal()}} and
-\code{\link[testthat:expect_identical]{testthat::expect_identical()}} can also be used for such tests,
+or \code{\link[=dim]{dim()}} of an object. \code{\link[testthat:equality-expectations]{testthat::expect_equal()}} and
+\code{\link[testthat:equality-expectations]{testthat::expect_identical()}} can also be used for such tests,
 but it is better to use the tailored function instead.
 }
 \examples{
