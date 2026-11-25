@@ -32,3 +32,5 @@ jobs:
         shell: Rscript {0}
         env:
           LINTR_ERROR_ON_LINT: true
+          # .lintr.R is no longer looked up automatically, so name it explicitly
+          R_LINTR_LINTER_FILE: .lintr.R

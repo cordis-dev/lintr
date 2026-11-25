@@ -1,8 +1,11 @@
 #' Namespace linter
 #'
 #' Check for missing packages and symbols in namespace calls.
-#' Note that using `check_exports=TRUE` or `check_nonexports=TRUE` will load packages used in user code so it could
-#' potentially change the global state.
+#' Packages used in user code are never loaded: `check_exports=TRUE` and `check_nonexports=TRUE` read the
+#' installed package's metadata instead (or use its namespace if it is already loaded). A package that is not
+#' installed is reported, and its symbols are not checked. Symbols created only while a package loads
+#' (e.g. by `.onLoad()` or `useDynLib(.registration = TRUE)`) can't be seen this way, so for such packages
+#' those checks are skipped.
 #'
 #' @param check_exports Check if `symbol` is exported from `namespace` in `namespace::symbol` calls.
 #' @param check_nonexports Check if `symbol` exists in `namespace` in `namespace:::symbol` calls.
@@ -79,14 +82,17 @@ namespace_linter <- function(check_exports = TRUE, check_nonexports = TRUE) {
     ## Case 2/3/4/5: problems with foo in pkg::foo / pkg:::foo
 
     # run here, not in the factory, to allow for run- vs. "compile"-time differences in package structure
-    namespaces <- lapply(packages, \(package) tryCatch(getNamespace(package), packageNotFoundError = identity))
-    failed_namespace <- vapply(namespaces, inherits, "packageNotFoundError", FUN.VALUE = logical(1L))
-
-    # nocov start
-    if (any(failed_namespace)) {
-      cli_abort_internal("Failed to retrieve namespaces for one or more of the packages used with `::` or `:::`. ")
+    # CodeFactor: `pkg` comes from the linted code, so its names are read without loading it (see namespace.R);
+    #   a package whose metadata can't be read is skipped rather than aborting the lint.
+    unique_packages <- unique(packages)
+    namespaces <- lapply(unique_packages, installed_namespace_info)[match(packages, unique_packages)]
+    readable <- !vapply(namespaces, is.null, logical(1L))
+    ns_nodes <- ns_nodes[readable]
+    packages <- packages[readable]
+    namespaces <- namespaces[readable]
+    if (length(packages) == 0L) {
+      return(lints)
     }
-    # nocov end
 
     ns_get <- xml_text(ns_nodes) == "::"
     symbol_nodes <- xml_find_all_(ns_nodes, "following-sibling::*[1]")
@@ -114,7 +120,8 @@ namespace_linter <- function(check_exports = TRUE, check_nonexports = TRUE) {
     }
 
     pkg_path <- find_package(source_expression$filename)
-    ns_imports <- namespace_imports(pkg_path)
+    # an import inside `if ()` may be inactive, and then dropping `pkg::` would break the call
+    ns_imports <- namespace_imports(pkg_path, conditional = FALSE)
     if (nrow(ns_imports) == 0L) {
       return(lints)
     }
@@ -142,9 +149,9 @@ namespace_linter <- function(check_exports = TRUE, check_nonexports = TRUE) {
 
 namespace_symbols <- function(ns, exported = TRUE) {
   if (exported) {
-    c(getNamespaceExports(ns), names(.getNamespaceInfo(ns, "lazydata")))
+    c(ns$exports, ns$lazydata)
   } else {
-    ls(ns, all.names = TRUE)
+    ns$objects %||% ls(ns$env, all.names = TRUE)
   }
 }
 is_in_pkg <- function(symbols, namespaces, exported = TRUE) {
@@ -157,7 +164,9 @@ is_in_pkg <- function(symbols, namespaces, exported = TRUE) {
 
 build_ns_get_int_lints <- function(packages, symbols, symbol_nodes, namespaces, source_expression) {
   ## Case 2: foo does not exist in pkg:::foo
-  non_symbols <- !is_in_pkg(symbols, namespaces, exported = FALSE)
+  # CodeFactor: unless every object of an unloaded package could be read from its metadata (see namespace.R)
+  objects_complete <- vapply(namespaces, \(ns) ns$objects_complete, logical(1L))
+  non_symbols <- !is_in_pkg(symbols, namespaces, exported = FALSE) & objects_complete
   non_symbols_lints <- xml_nodes_to_lints(
     symbol_nodes[non_symbols],
     source_expression = source_expression,
@@ -185,7 +194,15 @@ build_ns_get_int_lints <- function(packages, symbols, symbol_nodes, namespaces, 
 
 build_ns_get_lints <- function(packages, symbols, symbol_nodes, namespaces, source_expression) {
   ## Case 4: foo is not an export in pkg::foo
-  unexported <- !is_in_pkg(symbols, namespaces)
+  # CodeFactor: unless exportPattern() may match objects that only exist once the package is loaded (see namespace.R)
+  exports_complete <- vapply(namespaces, \(ns) ns$exports_complete, logical(1L))
+  #   or the generic of an S4 method that may be exported once the package is loaded
+  possibly_exported <- vapply(
+    seq_along(symbols),
+    \(ii) symbols[[ii]] %in% namespaces[[ii]]$possible_exports,
+    logical(1L)
+  )
+  unexported <- !is_in_pkg(symbols, namespaces) & exports_complete & !possibly_exported
   xml_nodes_to_lints(
     symbol_nodes[unexported],
     source_expression = source_expression,

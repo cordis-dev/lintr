@@ -5,22 +5,21 @@
 #'
 #' Quotes (`` `"' ``) and specials (`%` and trailing `<-`) are not considered part of the object name.
 #'
-#' Note when used in a package, in order to ignore objects imported
-#'   from other namespaces, this linter will attempt [getNamespaceExports()]
-#'   whenever an `import(PKG)` or `importFrom(PKG, ...)` statement is found
-#'   in your NAMESPACE file. If [requireNamespace()] fails (e.g., the package
-#'   is not yet installed), the linter won't be able to ignore some usages
-#'   that would otherwise be allowed.
+#' Note when used in a package, in order to ignore S3 methods for generics
+#'   imported from other namespaces, this linter looks at the
+#'   `import(PKG)` and `importFrom(PKG, ...)` statements in your NAMESPACE file.
+#'   Imported packages are never loaded for this, so a generic is only recognised
+#'   if its package is already loaded in the session where this linter is running.
 #'
 #' Suppose, for example, you have `import(upstream)` in your NAMESPACE,
 #'   which makes available its exported S3 generic function
 #'   `a_really_quite_long_function_name` that you then extend in your package
 #'   by defining a corresponding method for your class `my_class`.
-#'   Then, if `upstream` is not installed when this linter runs, a lint
+#'   Then, if `upstream` is not loaded when this linter runs, a lint
 #'   will be thrown on this object (even though you don't "own" its full name).
 #'
-#' The best way to get lintr to work correctly is to install the package so
-#'   that it's available in the session where this linter is running.
+#' To avoid this, register the method with `S3method()` in your NAMESPACE
+#'   (e.g. via roxygen's `@export`), or load `upstream` before linting.
 #'
 #' @param styles A subset of
 #'   \Sexpr[stage=render, results=rd]{lintr:::regexes_rd}. A name should

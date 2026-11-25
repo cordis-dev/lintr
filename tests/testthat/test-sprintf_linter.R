@@ -214,3 +214,15 @@ test_that("lints vectorize", {
     sprintf_linter()
   )
 })
+
+test_that("sprintf_linter never evaluates code from the linted file", {
+  withr::local_envvar(LINTR_SPRINTF_PWN = NA)
+  expect_no_lint('Sys.setenv(LINTR_SPRINTF_PWN = "1")$sprintf("%d", 1L)', sprintf_linter())
+  expect_no_lint('sprintf("%d", fmt = Sys.setenv(LINTR_SPRINTF_PWN = "1"))', sprintf_linter())
+  expect_identical(Sys.getenv("LINTR_SPRINTF_PWN"), "")
+  # domain= is zapped to NULL, which must not count as code to skip
+  expect_lint("gettextf('%d %d', 1L, domain = 'x')", "too few arguments", sprintf_linter())
+  # backtick-quoted heads
+  expect_no_lint("`sprintf`('%s', 1)", sprintf_linter())
+  expect_lint("`sprintf`('%d', 'a')", "invalid format '%d'", sprintf_linter())
+})

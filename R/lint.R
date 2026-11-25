@@ -1,6 +1,7 @@
 #' Lint a file, directory, or package
 #'
 #' * `lint()` lints a single file.
+#' * `lint_files()` lints the given files.
 #' * `lint_dir()` lints all files in a directory.
 #' * `lint_package()` lints all likely locations for R files in a package, i.e.
 #'   `R/`, `tests/`, `inst/`, `vignettes/`, `data-raw/`, `demo/`, and `exec/`.
@@ -18,7 +19,9 @@
 #'   linters.
 #' @param ... Provide additional arguments to be passed to:
 #'   - [exclude()] (in case of `lint()`; e.g. `lints` or `exclusions`)
-#'   - [lint()] (in case of `lint_dir()` and `lint_package()`; e.g. `linters` or `cache`)
+#'   - [lint()] (in case of `lint_files()`, `lint_dir()` and `lint_package()`; e.g. `linters` or `cache`)
+#'   - [lint_files()] (in case of `lint_dir()`; e.g. `relative_path`, `exclusions`, `parse_settings` or
+#'     `show_progress`)
 #' @param cache When logical, toggle caching of lint results. If passed a character string, store the cache in this
 #'   directory.
 #' @param parse_settings Logical. Whether to try and parse the [settings][read_settings]. Otherwise, the
@@ -126,8 +129,8 @@ lint_impl_ <- function(linters, lint_cache, filename, source_expressions) {
   lints
 }
 
-#' @param path For the base directory of the project (for `lint_dir()`) or
-#'   package (for `lint_package()`).
+#' @param path For the base directory of the project (for `lint_files()` and `lint_dir()`) or
+#'   package (for `lint_package()`). Settings are read and exclusions are resolved relative to it.
 #' @param relative_path if `TRUE`, file paths are printed using their path relative to the base directory.
 #'   If `FALSE`, use the full absolute path.
 #' @param exclusions exclusions for [exclude()], relative to the package path.
@@ -137,28 +140,20 @@ lint_impl_ <- function(linters, lint_cache, filename, source_expressions) {
 #'   [cli::cli_progress_along()]. The default behavior is to show progress in [interactive()] sessions
 #'   not running a testthat suite.
 #'
+#' @param files For `lint_files()`, the files to lint (relative to the working directory or absolute).
 #' @examples
 #' if (FALSE) {
-#'   lint_files()
-#'
-#'   lint_files(
-#'     linters = list(semicolon_linter()),
-#'     exclusions = list(
-#'       "inst/doc/creating_linters.R" = 1,
-#'       "inst/example/bad.R",
-#'       "renv"
-#'     )
-#'   )
+#'   lint_files(c("R/a.R", "R/b.R"))
 #' }
 #' @export
 #' @rdname lint
 lint_files <- function(files, path = ".", ...,
-                     relative_path = TRUE,
-                     exclusions = list("renv", "packrat"),
-                     # TODO(r-lib/rex#85): Re-write in case-sensitive rex()
-                     pattern = "(?i)[.](r|rmd|qmd|rnw|rhtml|rrst|rtex|rtxt)$",
-                     parse_settings = TRUE,
-                     show_progress = NULL) {
+                       relative_path = TRUE,
+                       exclusions = list("renv", "packrat"),
+                       # TODO(r-lib/rex#85): Re-write in case-sensitive rex()
+                       pattern = "(?i)[.](r|rmd|qmd|rnw|rhtml|rrst|rtex|rtxt)$",
+                       parse_settings = TRUE,
+                       show_progress = NULL) {
   check_dots(...names(), c("lint", "exclude", "parse_exclusions"))
 
   if (isTRUE(parse_settings)) {
@@ -226,6 +221,29 @@ lint_files <- function(files, path = ".", ...,
   class(lints) <- "lints"
 
   lints
+}
+
+#' @examples
+#' if (FALSE) {
+#'   lint_dir()
+#'
+#'   lint_dir(
+#'     linters = list(semicolon_linter()),
+#'     exclusions = list(
+#'       "inst/doc/creating_linters.R" = 1,
+#'       "inst/example/bad.R",
+#'       "renv"
+#'     )
+#'   )
+#' }
+#' @export
+#' @rdname lint
+lint_dir <- function(path = ".", ...,
+                     # TODO(r-lib/rex#85): Re-write in case-sensitive rex()
+                     pattern = "(?i)[.](r|rmd|qmd|rnw|rhtml|rrst|rtex|rtxt)$") {
+  # CodeFactor: lint_files() lints an explicit list of files; lint_dir() (used by lint_package()) lists them first.
+  files <- dir(path, pattern = pattern, recursive = TRUE, full.names = TRUE)
+  lint_files(files, path = path, ..., pattern = pattern)
 }
 
 drop_excluded <- function(files, exclusions) {

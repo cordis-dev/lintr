@@ -267,6 +267,21 @@ test_that("it skips eval=FALSE chunks (#1964)", {
     list(regexes[["assign"]], line_number = 6L),
     linter
   )
+
+  # no comma between the engine and the options
+  expect_lint(
+    trim_some("
+      ```{r eval=FALSE}
+      bad_code = 1
+      ```
+
+      ```{r eval=TRUE}
+      good_code = 2
+      ```
+    "),
+    list(regexes[["assign"]], line_number = 6L),
+    linter
+  )
 })
 
 test_that("malformed chunk options don't crash linting and fallback to evaluated", {
@@ -477,4 +492,52 @@ test_that("non-R code blocks are ignored (#1896)", {
     list(regexes[["assign"]], line_number = 2L),
     linter
   )
+})
+
+test_that("R Markdown chunk options are never evaluated", {
+  withr::local_envvar(LINTR_CHUNK_PWN = NA)
+  rmd <- withr::local_tempfile(fileext = ".Rmd", lines = c(
+    "```{r, a=1); Sys.setenv(LINTR_CHUNK_PWN = '1'); alist(b=2}",
+    "x = 1",
+    "```",
+    "```{r}",
+    "#| a=1); Sys.setenv(LINTR_CHUNK_PWN = '2'); alist(b=2",
+    "#| eval: !expr Sys.setenv(LINTR_CHUNK_PWN = '3')",
+    "y = 2",
+    "```",
+    "```{r my label, engine = 'python'}",
+    "z = 3",
+    "```",
+    "```{r}",
+    "#| eval: false",
+    "w = 4",
+    "```"
+  ))
+  lints <- lint(rmd, assignment_linter())
+  expect_identical(Sys.getenv("LINTR_CHUNK_PWN"), "")
+  expect_identical(vapply(lints, `[[`, integer(1L), "line_number"), c(2L, 7L))
+})
+
+test_that("YAML chunk options are read like YAML", {
+  expect_identical(
+    chunk_body_options(c(
+      "#| eval:",
+      "#|   false",
+      "#| # a comment line",
+      '#| fig-cap: "Plot #1" # a comment',
+      "#| engine: 'r' # 'not this'",
+      "#| echo: true # no",
+      "x = 1"
+    )),
+    list(eval = FALSE, `fig-cap` = "Plot #1", engine = "r", echo = TRUE)
+  )
+
+  qmd <- withr::local_tempfile(fileext = ".qmd", lines = c(
+    "```{r}",
+    "#| eval:",
+    "#|   false",
+    "x = 1",
+    "```"
+  ))
+  expect_length(lint(qmd, assignment_linter()), 0L)
 })

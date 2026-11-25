@@ -158,3 +158,24 @@ test_that("literal_coercion_linter blocks scalar rlang list2 construction", {
     literal_coercion_linter()
   )
 })
+
+test_that("literal_coercion_linter never evaluates code from the linted file", {
+  withr::local_envvar(LINTR_COERCION_PWN = NA)
+  expect_lint(
+    'Sys.setenv(LINTR_COERCION_PWN = "1")$as.integer(1)',
+    rex::rex("Use 1L instead of"),
+    literal_coercion_linter()
+  )
+  expect_identical(Sys.getenv("LINTR_COERCION_PWN"), "")
+  # the head isn't parsed, so heads whose space-less text doesn't parse don't break the linter
+  expect_lint("(if (a) 1 else 2)$as.integer(1)", rex::rex("Use 1L instead of"), literal_coercion_linter())
+  expect_lint("rlang::int(a = 1)", rex::rex("Use c(a = 1L) instead of"), literal_coercion_linter())
+  # backtick-quoted heads
+  expect_lint("`as.integer`(1)", rex::rex("Use 1L instead of"), literal_coercion_linter())
+  expect_lint("rlang::`int`(1)", rex::rex("Use 1L instead of"), literal_coercion_linter())
+})
+
+test_that("literal_coercion_linter handles an empty trailing argument to a base coercer", {
+  expect_lint("as.integer(1, )", rex::rex("Use 1L instead of as.integer(1,)"), literal_coercion_linter())
+  expect_lint('as.numeric("1", )', rex::rex("Use 1 instead of"), literal_coercion_linter())
+})

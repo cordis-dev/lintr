@@ -85,7 +85,7 @@ object_usage_linter <- function(interpret_glue = NULL, interpret_extensions = c(
 
     # terminate due to security
     return()
-
+    # nolint: unreachable_code_linter. The disabled body below is kept as upstream wrote it, to ease merges.
     pkg_name <- pkg_name(find_package(dirname(source_expression$filename)))
 
     declared_globals <- try_silently(globalVariables(package = pkg_name %||% globalenv()))

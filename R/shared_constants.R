@@ -296,6 +296,13 @@ extract_glued_symbols <- function(expr, interpret_glue = TRUE) {
   glued_symbols <- new.env(parent = emptyenv())
   for (glue_call in glue_calls) {
     parsed_call <- xml2lang(glue_call)
+    # CodeFactor: everything in the call is code from the linted file, so swap in the imported glue() for its
+    #   head (e.g. `system("...")$glue("a")`) and only evaluate it if every argument is a single string literal;
+    #   the xpath also admits arguments like `system("...")$"x"`.
+    if (!all(vapply(as.list(parsed_call)[-1L], is_character_string, logical(1L)))) {
+      next
+    }
+    parsed_call[[1L]] <- quote(glue)
     parsed_call[[".envir"]] <- glued_symbols
     parsed_call[[".transformer"]] <- glue_symbol_extractor
     # #1459: syntax errors in glue'd code are ignored with warning, rather than crashing lint

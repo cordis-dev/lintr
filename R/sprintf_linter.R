@@ -108,6 +108,13 @@ sprintf_linter <- function() {
       names(parsed_expr)[2L] <- ""
     }
     parsed_expr <- zap_extra_args(parsed_expr)
+    # CodeFactor: only ever run base sprintf()/gettextf() on constants, never code from the linted file,
+    #   e.g. the head of `system("...")$sprintf()` or a non-constant `fmt=`.
+    #   NULL is the zapped `domain=`; is.atomic(NULL) is FALSE since R 4.4.0.
+    if (any(vapply(as.list(parsed_expr)[-1L], \(arg) !is.null(arg) && is_non_atomic(arg), logical(1L)))) {
+      return(NA_character_)
+    }
+    parsed_expr[[1L]] <- as.name(get_r_string(xp_call_name(xml)))
     res <- tryCatch(eval(parsed_expr, envir = baseenv()), warning = identity, error = identity)
     if (inherits(res, "condition")) {
       conditionMessage(res)

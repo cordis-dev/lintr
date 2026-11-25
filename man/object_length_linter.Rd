@@ -20,7 +20,7 @@ The length of an object name is defined as the length in characters, after remov
 }
 }
 \details{
-Note that this behavior relies in part on having packages in your Imports available;
+Note that this behavior relies in part on having packages in your Imports loaded;
 see the detailed note in \code{\link[=object_name_linter]{object_name_linter()}} for more details.
 }
 \examples{

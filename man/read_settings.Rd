@@ -44,8 +44,13 @@ exclusions: list(
   )
 }\if{html}{\out{</div>}}
 
-Experimentally, we also support keeping the config in a plain R file. By default we look for
-a file named \code{.lintr.R} (in the same directories where we search for \code{.lintr}).
+DCF settings are evaluated in a restricted environment: they can only call lintr linters, the
+helpers that build them (e.g. \code{\link[=linters_with_defaults]{linters_with_defaults()}}, \code{\link[=modify_defaults]{modify_defaults()}}) and a few
+side-effect-free base functions such as \code{c()}, \code{list()}, \code{paste0()} and \code{file.path()}.
+
+Experimentally, we also support keeping the config in a plain R file. \code{.lintr.R} is never looked
+up automatically (sourcing it would run a repository's R code); an R config is only read when
+\code{lintr.linter_file} names a file ending in \code{.R}.
 We are still deciding the future of config support in lintr, so user feedback is welcome.
 The advantage of R is that it maps more closely to how the configs are actually stored,
 whereas the DCF approach requires somewhat awkward formatting of parseable R code within
@@ -53,7 +58,7 @@ valid DCF key-value pairs. The main disadvantage of the R file is it might be \e
 with users tempted to write configs with side effects causing hard-to-detect bugs or
 like YAML could work, but require new dependencies and are harder to parse
 both programmatically and visually.
-Here is an example of a \code{.lintr.R} file:
+Here is an example of an R config file:
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{linters <- linters_with_defaults(
     any_duplicated_linter(),

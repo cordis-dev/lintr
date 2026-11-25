@@ -96,11 +96,16 @@ unused_import_linter <- function(allow_ns_usage = FALSE,
       imported_pkgs,
       function(pkg) {
         # Skip excepted packages and packages that are not installed
-        if (pkg %in% except_packages || !requireNamespace(pkg, quietly = TRUE)) {
+        # CodeFactor: `pkg` comes from the linted code, so its exports are read without loading it (see namespace.R)
+        #   Exports that only exist once it is loaded (exportPattern() + load-time objects) can't be checked.
+        ns_info <- if (!pkg %in% except_packages) installed_namespace_info(pkg)
+        if (is.null(ns_info) || !ns_info$exports_complete) {
           return(TRUE)
         }
 
-        package_exports <- getNamespaceExports(pkg) # functions
+        # calling a generic the package has S4 methods for (e.g. as.vector() after library(Matrix)) uses it too,
+        #   even when R doesn't export that generic
+        package_exports <- c(ns_info$exports, ns_info$method_generics) # functions
         dataset_exports <- get_datasets(pkg) # datasets
 
         any(package_exports %in% used_symbols) || any(dataset_exports %in% used_symbols)
@@ -108,12 +113,10 @@ unused_import_linter <- function(allow_ns_usage = FALSE,
       logical(1L)
     )
 
-    # TODO(#2480): Only call //SYMBOL_PACKAGE once.
-    is_ns_used <- vapply(
-      imported_pkgs,
-      \(pkg) xml_find_lgl_(xml, paste0("boolean(//SYMBOL_PACKAGE[text() = '", pkg, "'])")),
-      logical(1L)
-    )
+    # CodeFactor: compared in R, since a package name from the linted code (e.g. library("a'b")) can't be
+    #   safely pasted into an XPath string literal.
+    is_ns_used <- imported_pkgs %in% xml_text(xml_find_all_(xml, "//SYMBOL_PACKAGE"))
+    names(is_ns_used) <- imported_pkgs
 
     is_unused <- !is_used
     if (allow_ns_usage) {

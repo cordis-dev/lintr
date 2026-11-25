@@ -26,7 +26,7 @@ cyclocomp_linter <- function(complexity_limit = 15L) {
 
     # terminate due to slow performance
     return()
-
+    # nolint: unreachable_code_linter. The disabled body below is kept as upstream wrote it, to ease merges.
     complexity <- try_silently(
       cyclocomp::cyclocomp(parse(text = source_expression$content, keep.source = FALSE))
     )

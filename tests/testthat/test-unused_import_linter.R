@@ -79,3 +79,34 @@ test_that("glue usages are seen", {
   expect_no_lint(lines, unused_import_linter())
   expect_lint(lines, lint_msg, unused_import_linter(interpret_glue = FALSE))
 })
+
+test_that("glue interpretation never evaluates code from the linted file", {
+  withr::local_envvar(LINTR_GLUE_PWN = NA)
+  lines <- trim_some("
+    library(xmlparsedata)
+    Sys.setenv(LINTR_GLUE_PWN = '1')$glue('{ xml_parse_data() }')
+  ")
+  expect_no_lint(lines, unused_import_linter())
+  expect_identical(Sys.getenv("LINTR_GLUE_PWN"), "")
+
+  # an argument with a string under it that isn't one, e.g. a field access with a quoted name
+  lines <- trim_some("
+    library(glue)
+    glue('{ a }', Sys.setenv(LINTR_GLUE_PWN = '2')$'x')
+  ")
+  expect_no_lint(lines, unused_import_linter())
+  expect_identical(Sys.getenv("LINTR_GLUE_PWN"), "")
+})
+
+test_that("calling a generic a package has S4 methods for uses the package", {
+  skip_if_not_installed("Matrix")
+  linter <- unused_import_linter()
+
+  # Matrix doesn't export as.vector(), but attaching it makes as.vector() dispatch to its methods
+  expect_no_lint("library(Matrix)\nas.vector(m)", linter)
+  expect_lint("library(Matrix)\n1 + 1", "attached but never used", linter)
+})
+
+test_that("a quote in an imported package name doesn't break the linter", {
+  expect_no_lint("library(\"a'b\")\nlibrary(\"c\\\"d\")", unused_import_linter())
+})

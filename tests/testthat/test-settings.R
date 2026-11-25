@@ -200,6 +200,65 @@ test_that("malformed config syntax aborts helpfully", {
   expect_error(lint(tmp), "Malformed config file")
 })
 
+test_that("DCF config settings can only call linters and allowlisted helpers", {
+  tmp <- withr::local_tempfile(fileext = ".R", lines = "x <- 1")
+  expect_config_rejected <- function(setting, msg) {
+    cfg <- withr::local_tempfile(lines = setting)
+    withr::local_options(lintr.linter_file = cfg)
+    expect_error(lint(tmp), msg, fixed = TRUE)
+  }
+
+  expect_config_rejected('exclusions: list(system("echo hi"))', 'could not find function "system"')
+  expect_config_rejected('exclusions: list(base::readLines("x"))', "`base::readLines` cannot be used")
+  expect_config_rejected("linters: list(lintr::lint())", "`lintr::lint` cannot be used")
+  expect_config_rejected("linters: list((function() 1)())", 'could not find function "function"')
+  expect_config_rejected('linters: all_linters(packages = "tools")', "`packages` in DCF config settings")
+  expect_config_rejected('linters: linters_with_tags("style", packages = "tools")', "`packages` in DCF config settings")
+  expect_config_rejected(
+    'linters: list(undesirable_function_linter(available_linters(packages = "tools")))',
+    "`packages` in DCF config settings"
+  )
+  expect_config_rejected('linters: list(available_tags(packages = "tools"))', "`packages` in DCF config settings")
+  expect_config_rejected(
+    'linters: list(object_overwrite_linter(packages = "tools2"))',
+    "`packages` in DCF config settings"
+  )
+
+  ok_cfg <- withr::local_tempfile(lines = c(
+    "linters: list(lintr::assignment_linter(), line_length_linter((120)), object_overwrite_linter())",
+    "exclusions: list(\"a.R\" = seq(1, 5), \"b.R\" = integer())"
+  ))
+  withr::local_options(lintr.linter_file = ok_cfg)
+  expect_length(lint(tmp), 0L)
+})
+
+test_that("the DCF sandbox hint is only shown when the setting uses something outside the sandbox", {
+  tmp <- withr::local_tempfile(fileext = ".R", lines = "x <- 1")
+  config_error <- function(setting) {
+    cfg <- withr::local_tempfile(lines = setting)
+    withr::local_options(lintr.linter_file = cfg)
+    cnd <- expect_error(lint(tmp))
+    paste(cli::ansi_strip(conditionMessage(cnd$parent)), collapse = "\n")
+  }
+
+  expect_match(config_error("exclusions: list(pi)"), "can only call lintr linters", fixed = TRUE)
+  expect_no_match(
+    config_error("linters: list(line_length_linter(1, 2, 3))"),
+    "can only call lintr linters",
+    fixed = TRUE
+  )
+})
+
+test_that("a lone .lintr.R is never picked up automatically", {
+  dir <- withr::local_tempdir()
+  local_config("linters <- list()", dir, ".lintr.R")
+  dir.create(file.path(dir, ".github", "linters"), recursive = TRUE)
+  local_config("linters <- list()", file.path(dir, ".github", "linters"), ".lintr.R")
+  # a .lintr in an ancestor of the tempdir may legitimately be found, but never a .lintr.R
+  found <- find_local_config(dir, ".lintr")
+  expect_false(any(endsWith(found, ".lintr.R")))
+})
+
 test_that("incorrect argument type for error_on_lint is caught", {
   tmp <- withr::local_tempfile(fileext = ".R", lines = "x <- 1")
   bad_cfg <- withr::local_tempfile(lines = "error_on_lint: 'yes'")

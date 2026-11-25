@@ -4,7 +4,7 @@ test_that("lint_files skips relative paths excluded from settings without lintin
   writeLines("x <- 1", file.path(the_dir, "data-raw", "big.R"))
   writeLines('exclusions: list("data-raw/")', file.path(the_dir, ".lintr"))
   withr::local_dir(the_dir)
-  local_mocked_bindings(lint = function(...) stop("linted an excluded file"))
+  local_mocked_bindings(lint = function(...) cli::cli_abort("linted an excluded file"))
 
   lints <- lint_files("data-raw/big.R")
 

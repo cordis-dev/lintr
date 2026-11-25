@@ -3,6 +3,7 @@
 \name{lint}
 \alias{lint}
 \alias{lint_files}
+\alias{lint_dir}
 \alias{lint_package}
 \title{Lint a file, directory, or package}
 \usage{
@@ -26,6 +27,12 @@ lint_files(
   show_progress = NULL
 )
 
+lint_dir(
+  path = ".",
+  ...,
+  pattern = "(?i)[.](r|rmd|qmd|rnw|rhtml|rrst|rtex|rtxt)$"
+)
+
 lint_package(
   path = ".",
   ...,
@@ -47,7 +54,9 @@ linters.}
 \item{...}{Provide additional arguments to be passed to:
 \itemize{
 \item \code{\link[=exclude]{exclude()}} (in case of \code{lint()}; e.g. \code{lints} or \code{exclusions})
-\item \code{\link[=lint]{lint()}} (in case of \code{lint_dir()} and \code{lint_package()}; e.g. \code{linters} or \code{cache})
+\item \code{\link[=lint]{lint()}} (in case of \code{lint_files()}, \code{lint_dir()} and \code{lint_package()}; e.g. \code{linters} or \code{cache})
+\item \code{\link[=lint_files]{lint_files()}} (in case of \code{lint_dir()}; e.g. \code{relative_path}, \code{exclusions}, \code{parse_settings} or
+\code{show_progress})
 }}
 
 \item{cache}{When logical, toggle caching of lint results. If passed a character string, store the cache in this
@@ -61,8 +70,10 @@ Pass \code{TRUE} explicitly to discover settings when using \verb{text=} with \c
 linting is being done ad hoc. When combined with \code{filename}, content comes from \code{text} while
 \code{filename} provides file identity.}
 
-\item{path}{For the base directory of the project (for \code{lint_dir()}) or
-package (for \code{lint_package()}).}
+\item{files}{For \code{lint_files()}, the files to lint (relative to the working directory or absolute).}
+
+\item{path}{For the base directory of the project (for \code{lint_files()} and \code{lint_dir()}) or
+package (for \code{lint_package()}). Settings are read and exclusions are resolved relative to it.}
 
 \item{relative_path}{if \code{TRUE}, file paths are printed using their path relative to the base directory.
 If \code{FALSE}, use the full absolute path.}
@@ -82,6 +93,7 @@ An object of class \code{c("lints", "list")}, each element of which is a \code{"
 \description{
 \itemize{
 \item \code{lint()} lints a single file.
+\item \code{lint_files()} lints the given files.
 \item \code{lint_dir()} lints all files in a directory.
 \item \code{lint_package()} lints all likely locations for R files in a package, i.e.
 \verb{R/}, \verb{tests/}, \verb{inst/}, \verb{vignettes/}, \verb{data-raw/}, \verb{demo/}, and \verb{exec/}.
@@ -105,9 +117,12 @@ lint(f)
 unlink(f)
 
 if (FALSE) {
-  lint_files()
+  lint_files(c("R/a.R", "R/b.R"))
+}
+if (FALSE) {
+  lint_dir()
 
-  lint_files(
+  lint_dir(
     linters = list(semicolon_linter()),
     exclusions = list(
       "inst/doc/creating_linters.R" = 1,

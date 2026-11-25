@@ -30,8 +30,13 @@
 #'    )
 #'  ```
 #'
-#' Experimentally, we also support keeping the config in a plain R file. By default we look for
-#'   a file named `.lintr.R` (in the same directories where we search for `.lintr`).
+#' DCF settings are evaluated in a restricted environment: they can only call lintr linters, the
+#'   helpers that build them (e.g. [linters_with_defaults()], [modify_defaults()]) and a few
+#'   side-effect-free base functions such as `c()`, `list()`, `paste0()` and `file.path()`.
+#'
+#' Experimentally, we also support keeping the config in a plain R file. `.lintr.R` is never looked
+#'   up automatically (sourcing it would run a repository's R code); an R config is only read when
+#'   `lintr.linter_file` names a file ending in `.R`.
 #' We are still deciding the future of config support in lintr, so user feedback is welcome.
 #'   The advantage of R is that it maps more closely to how the configs are actually stored,
 #'   whereas the DCF approach requires somewhat awkward formatting of parseable R code within
@@ -40,7 +45,7 @@
 # "   otherwise "abusing" the ability to evaluate generic R code. Other recursive key-value stores
 #'   like YAML could work, but require new dependencies and are harder to parse
 #'   both programmatically and visually.
-#' Here is an example of a `.lintr.R` file:
+#' Here is an example of an R config file:
 #'
 #'  ```r
 #'  linters <- linters_with_defaults(
@@ -114,6 +119,7 @@ read_config_file <- function(config_file, call = parent.frame()) {
   } else {
     load_config <- function(file) {
       dcf_values <- read.dcf(file, all = TRUE)
+      setting_env <- config_setting_env()
       for (setting in names(dcf_values)) {
         parsed_setting <- withCallingHandlers(
           str2lang(dcf_values[[setting]]),
@@ -127,10 +133,16 @@ read_config_file <- function(config_file, call = parent.frame()) {
         # https://adv-r.hadley.nz/conditions.html
         setting_value <- withCallingHandlers(
           tryCatch(
-            eval(parsed_setting),
+            eval(parsed_setting, setting_env),
             error = function(e) {
+              outside_sandbox <- !all(setdiff(all.names(parsed_setting), "lintr") %in% names(setting_env))
               cli_abort(
-                "Error from config setting {.code {setting}}.",
+                c(
+                  "Error from config setting {.code {setting}}.",
+                  i = if (outside_sandbox) {
+                    "DCF config settings can only call lintr linters, their helpers and a few base functions."
+                  }
+                ),
                 parent = e
               )
             }
@@ -169,6 +181,72 @@ read_config_file <- function(config_file, call = parent.frame()) {
     }
   )
   config
+}
+
+# CodeFactor: .lintr comes from analysed repositories, so its settings may only call linters
+#   and the helpers that build them.
+config_setting_env <- function() {
+  exports <- getNamespaceExports("lintr")
+  # all_linters(), linters_with_tags(), available_linters() and available_tags() are added below as
+  #   wrappers that pin `packages =`.
+  helpers <- c(
+    "default_linters", "linters_with_defaults", "modify_defaults",
+    "all_undesirable_functions", "default_undesirable_functions", "all_undesirable_operators",
+    "default_undesirable_operators", "make_linter_from_xpath", "make_linter_from_function_xpath"
+  )
+  lintr_names <- c(exports[endsWith(exports, "_linter")], helpers)
+  # Side-effect-free base helpers and constants that real configs use, e.g. T, letters or file.path().
+  base_names <- c(
+    "c", "list", "(", "{", "[", "[[", "$", "-", "+", "*", "/", "^", "%%", "!", ":", "==", "!=", "<", ">", "<=", ">=",
+    "&", "|", "&&", "||", "T", "F", "letters", "LETTERS", "paste0", "paste", "sprintf", "file.path", "setdiff",
+    "union", "intersect", "%in%", "names", "as.list", "unlist", "rep", "seq", "seq_len", "seq_along",
+    "character", "numeric", "integer", "logical"
+  )
+  env <- list2env(
+    c(mget(lintr_names, envir = asNamespace("lintr")), mget(base_names, envir = baseenv())),
+    parent = emptyenv()
+  )
+  # `packages =` would load (and run linter factories from) any installed package, so pin it.
+  env$linters_with_tags <- function(tags, ..., packages = "lintr") {
+    check_config_packages(packages, "lintr")
+    linters_with_tags(tags, ..., packages = packages)
+  }
+  env$all_linters <- function(..., packages = "lintr") env$linters_with_tags(NULL, ..., packages = packages)
+  # These only read another package's linters.csv, but keep one rule: configs only see lintr's own linters.
+  env$available_linters <- function(packages = "lintr", ...) {
+    check_config_packages(packages, "lintr")
+    available_linters(packages = packages, ...)
+  }
+  env$available_tags <- function(packages = "lintr") {
+    check_config_packages(packages, "lintr")
+    available_tags(packages = packages)
+  }
+  overwrite_packages <- eval(formals(object_overwrite_linter)$packages)
+  env$object_overwrite_linter <- function(packages = overwrite_packages, ...) {
+    check_config_packages(packages, c(overwrite_packages, "datasets", "lintr"))
+    object_overwrite_linter(packages = packages, ...)
+  }
+  env[["::"]] <- function(pkg, name) {
+    pkg <- as.character(substitute(pkg))
+    name <- as.character(substitute(name))
+    if (identical(pkg, "lintr")) {
+      fun <- get0(name, envir = env, inherits = FALSE)
+      if (!is.null(fun)) {
+        return(fun)
+      }
+      if (!name %in% exports) {
+        cli_abort("`lintr::{name}` is not an exported lintr function", call = NULL)
+      }
+    }
+    cli_abort("`{pkg}::{name}` cannot be used in DCF config settings", call = NULL)
+  }
+  env
+}
+
+check_config_packages <- function(packages, allowed) {
+  if (!is.character(packages) || !all(packages %in% allowed)) {
+    cli_abort("`packages` in DCF config settings can only name: {toString(allowed)}", call = NULL)
+  }
 }
 
 validate_config_file <- function(config, config_file, defaults) {

@@ -159,7 +159,7 @@ is_r_chunk_header <- function(start_lines, pattern = knitr::all_patterns$md) {
 
   explicit_engines <- vapply(
     params_src[has_explicit_engine],
-    \(p) as.character(safe_csv_options(p)$engine %||% ""),
+    \(p) chunk_engine(chunk_header_options(p)[["engine"]]) %||% "",
     character(1L),
     USE.NAMES = FALSE
   )
@@ -169,31 +169,114 @@ is_r_chunk_header <- function(start_lines, pattern = knitr::all_patterns$md) {
   is_r
 }
 
-safe_csv_options <- function(params) {
-  tryCatch(
-    suppressMessages(xfun::csv_options(params)),
+# CodeFactor: chunk options come from the linted document, so they are parsed but never evaluated.
+#   xfun::csv_options() (also used by xfun::divide_chunk()) eval()s `alist(<options>)`, so a header like
+#   `{r, a=1); system("..."); alist(b=2}` would run, and xfun's YAML fallback (without the yaml package)
+#   evaluates `!expr` values.
+# Options of a chunk header as unevaluated values, like alist(); NULL if they can't be parsed
+chunk_header_options <- function(params) {
+  expr <- tryCatch(
+    str2lang(paste0("alist(", quote_chunk_label(params), ")")),
     error = \(e) NULL
   )
+  if (!is.call(expr) || !identical(expr[[1L]], as.name("alist"))) {
+    return(NULL)
+  }
+  # an option without a value (`eval=`) is the empty symbol, which errors once it is used
+  Filter(\(arg) !identical(arg, quote(expr = )), as.list(expr)[-1L])
+}
+
+# The engine named by an unevaluated `engine` option (a string or symbol); NULL for anything else, e.g. a call
+chunk_engine <- function(engine) {
+  if (is.name(engine) || is_character_string(engine)) {
+    as.character(engine)
+  }
+}
+
+# as xfun's quote_label(): quote a leading label that has no `=`, e.g. `r my label, eval = FALSE`
+quote_chunk_label <- function(x) {
+  x <- sub("^[[:space:]]*,?", "", x)
+  if (grepl("^[[:space:]]*[^'\"](,|[[:space:]]*$)", x)) {
+    sub("^[[:space:]]*([^'\"])(,|[[:space:]]*$)", "'\\1'\\2", x)
+  } else if (grepl("^[[:space:]]*[^'\"](,|[^=]*(,|[[:space:]]*$))", x)) {
+    sub("^[[:space:]]*([^'\"][^=]*)(,|[[:space:]]*$)", "'\\1'\\2", x)
+  } else {
+    x
+  }
+}
+
+# `#| ` options at the start of a chunk body, as xfun::divide_chunk() finds them: YAML (`#| eval: false`) if the
+#   first line looks like YAML, else header style (`#| eval = FALSE`). YAML values stay strings except booleans.
+chunk_body_options <- function(code) {
+  n_options <- match(FALSE, startsWith(code, "#| "), nomatch = length(code) + 1L) - 1L
+  if (n_options == 0L) {
+    return(NULL)
+  }
+  option_lines <- substring(code[seq_len(n_options)], 4L)
+  yaml_key <- "^([^ :]+):([[:space:]]|$)"
+  if (!grepl(yaml_key, option_lines[1L])) {
+    return(chunk_header_options(paste(option_lines, collapse = "\n")))
+  }
+
+  # drop comment lines (`#| # note`)
+  option_lines <- option_lines[!startsWith(trimws(option_lines), "#")]
+  is_key <- grepl(yaml_key, option_lines)
+  line_values <- trimws(ifelse(is_key, sub("^[^:]*:", "", option_lines), option_lines))
+  # a quoted YAML scalar is a string, never a boolean; a `#` inside the quotes is not a comment
+  quoted_pattern <- "^([\"'])(.*?)\\1([[:space:]]+#.*)?$"
+  # drop a trailing YAML comment (`eval: false # skip`)
+  line_unquoted <- !grepl(quoted_pattern, line_values, perl = TRUE)
+  line_values[line_unquoted] <- sub("(^|[[:space:]]+)#.*$", "", line_values[line_unquoted])
+  # other lines continue the value of the key above (`eval:` then an indented `false`), folded as YAML does
+  entry <- cumsum(is_key)
+  yaml_values <- vapply(
+    split(line_values[entry > 0L], entry[entry > 0L]),
+    \(values) paste(values[nzchar(values)], collapse = " "),
+    character(1L),
+    USE.NAMES = FALSE
+  )
+  option_lines <- option_lines[is_key]
+  is_quoted <- grepl(quoted_pattern, yaml_values, perl = TRUE)
+  yaml_values[is_quoted] <- sub(quoted_pattern, "\\2", yaml_values[is_quoted], perl = TRUE)
+  # `!expr` values are never evaluated; only a literal FALSE/TRUE is recognized
+  yaml_values <- sub("^!expr[[:space:]]+(FALSE|F)$", "false", yaml_values)
+  yaml_values <- sub("^!expr[[:space:]]+(TRUE|T)$", "true", yaml_values)
+  yaml_values <- Map(yaml_values, is_quoted, f = \(value, quoted) {
+    lower_value <- tolower(value)
+    if (quoted) {
+      value
+    } else if (lower_value %in% c("true", "yes", "on")) {
+      TRUE
+    } else if (lower_value %in% c("false", "no", "off")) {
+      FALSE
+    } else {
+      value
+    }
+  })
+  names(yaml_values) <- sub(paste0(yaml_key, ".*"), "\\1", option_lines)
+  yaml_values
 }
 
 is_eval_chunk <- function(start, end, lines, pattern) {
   header <- lines[start]
   # essentially knitr:::extract_params_src
   params_src <- trimws(gsub(pattern$chunk.begin, "\\1", header))
-  header_params <- safe_csv_options(params_src)
+  if (identical(pattern, knitr::all_patterns$md)) {
+    # as knitr:::parse_block(), drop the leading engine name, e.g. `r` in `{r eval=FALSE}`
+    params_src <- sub("^[a-zA-Z0-9_]+", "", params_src)
+  }
+  header_params <- chunk_header_options(params_src)
 
   code <- lines[(start + 1L):(end - 1L)]
-  body_params <- tryCatch(
-    suppressMessages(suppressWarnings(xfun::divide_chunk("r", code)))$options,
-    error = \(e) NULL
-  )
+  body_params <- chunk_body_options(code)
 
-  engine <- body_params$engine %||% header_params$engine
-  if (!is.null(engine) && tolower(as.character(engine)) != "r") {
+  # [[ ]], not $, which would partially match e.g. `engine.path`
+  engine <- chunk_engine(body_params[["engine"]] %||% header_params[["engine"]])
+  if (!is.null(engine) && tolower(engine) != "r") {
     return(FALSE)
   }
 
-  eval_value <- body_params$eval %||% header_params$eval
+  eval_value <- body_params[["eval"]] %||% header_params[["eval"]]
   # nolint next: T_and_F_symbol_linter.
   if (identical(eval_value, quote(F))) {
     return(FALSE)

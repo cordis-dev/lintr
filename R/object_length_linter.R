@@ -7,7 +7,7 @@
 #'  * "%%" for infix operators, e.g. `%my_op%` has length 5.
 #'  * trailing `<-` for assignment functions, e.g. `my_attr<-` has length 7.
 #'
-#' Note that this behavior relies in part on having packages in your Imports available;
+#' Note that this behavior relies in part on having packages in your Imports loaded;
 #'   see the detailed note in [object_name_linter()] for more details.
 #'
 #' @param length maximum variable name length allowed.

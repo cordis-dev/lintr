@@ -74,7 +74,8 @@ literal_coercion_linter <- function() {
     xml_calls <- source_expression$xml_find_function_calls(coercers)
     bad_expr <- xml_find_all_(xml_calls, xpath)
 
-    coercer <- xp_call_name(bad_expr)
+    # get_r_string() drops the backticks of e.g. `as.integer`(1)
+    coercer <- get_r_string(xp_call_name(bad_expr))
     # tiptoe around the fact that we don't require {rlang}
     is_rlang_coercer <- coercer %in% rlang_coercers
     if (any(is_rlang_coercer) && !requireNamespace("rlang", quietly = TRUE)) {
@@ -90,18 +91,22 @@ literal_coercion_linter <- function() {
       # nocov end
     } else {
       bad_expr <- strip_comments_from_subtree(bad_expr)
-      # duplicate, unless we add 'rlang::' and it wasn't there originally
-      coercion_str <- report_str <- xml_text(bad_expr)
-      if (any(is_rlang_coercer) && !("package:rlang" %in% search())) {
-        needs_prefix <- is_rlang_coercer & !startsWith(coercion_str, "rlang::")
-        coercion_str[needs_prefix] <- paste0("rlang::", coercion_str[needs_prefix])
-      }
+      report_str <- xml_text(bad_expr)
       # the linter logic & rlang requirement should ensure that it's safe to run eval() here;
       #   suppressWarnings() is for cases like 'as.integer("a")' which have an NA result, #2566.
       # TODO(#2473): Avoid a recommendation like '1' that clashes with implicit_integer_linter().
+      # CodeFactor: the head of e.g. `system("...")$as.integer(1)` is code from the linted file, so it is
+      #   swapped for the coercer itself before evaluating; the xpath guarantees a single constant argument.
       literal_equivalent_str <- vapply(
-        str2expression(coercion_str),
-        \(expr) deparse1(suppressWarnings(eval(expr))),
+        seq_along(bad_expr),
+        \(i) {
+          expr <- xml2lang(bad_expr[[i]])
+          # drop empty arguments, e.g. in `as.integer(1, )`, which base coercers reject ("argument 2 is empty")
+          expr <- expr[!vapply(as.list(expr), identical, logical(1L), quote(expr = ))]
+          fun <- as.name(coercer[i])
+          expr[[1L]] <- if (is_rlang_coercer[i]) call("::", quote(rlang), fun) else fun
+          deparse1(suppressWarnings(eval(expr, baseenv())))
+        },
         character(1L)
       )
       lint_message <- sprintf(

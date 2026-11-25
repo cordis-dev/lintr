@@ -13,8 +13,11 @@ namespace_linter(check_exports = TRUE, check_nonexports = TRUE)
 }
 \description{
 Check for missing packages and symbols in namespace calls.
-Note that using \code{check_exports=TRUE} or \code{check_nonexports=TRUE} will load packages used in user code so it could
-potentially change the global state.
+Packages used in user code are never loaded: \code{check_exports=TRUE} and \code{check_nonexports=TRUE} read the
+installed package's metadata instead (or use its namespace if it is already loaded). A package that is not
+installed is reported, and its symbols are not checked. Symbols created only while a package loads
+(e.g. by \code{.onLoad()} or \code{useDynLib(.registration = TRUE)}) can't be seen this way, so for such packages
+those checks are skipped.
 }
 \examples{
 # will produce lints
